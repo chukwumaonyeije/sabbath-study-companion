@@ -7,12 +7,48 @@
 // ============================================================
 
 import { NextRequest, NextResponse } from "next/server";
+import { auth, currentUser } from "@clerk/nextjs/server";
 import { generateSabbathInsights } from "@/lib/ai/service";
+import { isAllowedEmail, isOwnerEmail } from "@/lib/auth/owner";
+import { enforceNonOwnerGenerationRateLimit } from "@/lib/auth/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: "Please sign in before generating insights." },
+        { status: 401 }
+      );
+    }
+
+    const user = await currentUser();
+    const email = user?.primaryEmailAddress?.emailAddress ?? null;
+
+    if (!isAllowedEmail(email)) {
+      return NextResponse.json(
+        {
+          error:
+            "This account is not approved for AI generation yet. Please contact the app owner.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (!isOwnerEmail(email)) {
+      const rateLimitResponse = await enforceNonOwnerGenerationRateLimit({
+        request,
+        identifier: userId,
+      });
+
+      if (rateLimitResponse) {
+        return rateLimitResponse;
+      }
+    }
+
     const body = await request.json();
     const { lessonContext, reflectionText } = body as {
       lessonContext: string;

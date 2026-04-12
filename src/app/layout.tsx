@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
 import { Alegreya } from "next/font/google";
 import "./globals.css";
 
@@ -48,7 +49,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className={`${alegreya.className} bg-slate-950 antialiased`}>
-        {children}
+        <ClerkProvider>{children}</ClerkProvider>
       </body>
     </html>
   );
