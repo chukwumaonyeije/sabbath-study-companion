@@ -8,15 +8,25 @@
 // share buttons, and history sidebar.
 // ============================================================
 
-import React, { useState } from "react";
-import { UserButton } from "@clerk/nextjs";
+import React, { useEffect, useState } from "react";
+import { UserButton, useUser } from "@clerk/nextjs";
 import type {
   AIResult,
   LoadingState,
   ReflectionEntry,
   SharePayload,
 } from "@/types";
-import { saveEntry } from "@/lib/db/storage";
+import {
+  clearLocalEntries,
+  deleteEntry,
+  getArchiveSnapshot,
+  getLocalEntries,
+  hasMigratedLocalEntries,
+  importEntries,
+  markLocalEntriesMigrated,
+  saveEntry,
+  type ArchiveSource,
+} from "@/lib/db/storage";
 import { formatDate } from "@/lib/utils";
 import ReflectionForm from "@/components/ReflectionForm";
 import ResultCard, {
@@ -30,6 +40,7 @@ import ShareButtons from "@/components/ShareButtons";
 import HistorySidebar from "@/components/HistorySidebar";
 
 export default function HomePageClient() {
+  const { user, isLoaded } = useUser();
   const [loadingState, setLoadingState] = useState<LoadingState>("idle");
   const [aiResult, setAiResult] = useState<AIResult | null>(null);
   const [currentContext, setCurrentContext] = useState({
@@ -38,7 +49,74 @@ export default function HomePageClient() {
     date: "",
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [archiveRefresh, setArchiveRefresh] = useState(0);
+  const [archiveEntries, setArchiveEntries] = useState<ReflectionEntry[]>([]);
+  const [archiveSource, setArchiveSource] = useState<ArchiveSource>("local");
+  const [isArchiveSyncing, setIsArchiveSyncing] = useState(true);
+  const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !user?.id) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function syncArchive() {
+      const activeUserId = user?.id;
+
+      if (!activeUserId) {
+        setIsArchiveSyncing(false);
+        return;
+      }
+
+      setIsArchiveSyncing(true);
+
+      try {
+        const snapshot = await getArchiveSnapshot();
+        if (cancelled) return;
+
+        setArchiveEntries(snapshot.entries);
+        setArchiveSource(snapshot.source);
+
+        const localEntries = getLocalEntries();
+        const alreadyMigrated = hasMigratedLocalEntries(activeUserId);
+
+        if (
+          snapshot.source === "cloud" &&
+          localEntries.length > 0 &&
+          !alreadyMigrated
+        ) {
+          const importedEntries = await importEntries(localEntries);
+          if (cancelled) return;
+
+          setArchiveEntries(importedEntries);
+          setArchiveSource("cloud");
+          markLocalEntriesMigrated(activeUserId);
+          clearLocalEntries();
+          setArchiveNotice(
+            `${localEntries.length} local reflection${
+              localEntries.length === 1 ? "" : "s"
+            } imported into your synced archive.`
+          );
+        }
+      } catch {
+        if (cancelled) return;
+        setArchiveNotice(
+          "Archive sync is not configured yet. Reflections will stay on this device until the database is connected."
+        );
+      } finally {
+        if (!cancelled) {
+          setIsArchiveSyncing(false);
+        }
+      }
+    }
+
+    void syncArchive();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, user?.id]);
 
   function handleResult(
     result: AIResult,
@@ -48,9 +126,32 @@ export default function HomePageClient() {
   ) {
     setAiResult(result);
     setCurrentContext({ lessonContext, reflectionText, date });
+    setArchiveNotice(null);
 
-    saveEntry({ date, lessonContext, reflectionText, aiResult: result });
-    setArchiveRefresh((n) => n + 1);
+    void saveEntry({
+      date,
+      lessonContext,
+      reflectionText,
+      aiResult: result,
+    })
+      .then(({ entry, source }) => {
+        setArchiveEntries((currentEntries) => [
+          entry,
+          ...currentEntries.filter((currentEntry) => currentEntry.id !== entry.id),
+        ]);
+        setArchiveSource(source);
+
+        if (source === "local") {
+          setArchiveNotice(
+            "Archive sync is not configured yet. This reflection was saved only on this device."
+          );
+        }
+      })
+      .catch(() => {
+        setArchiveNotice(
+          "The reflection was generated, but the archive could not be updated."
+        );
+      });
   }
 
   function handleSelectArchiveEntry(entry: ReflectionEntry) {
@@ -73,6 +174,14 @@ export default function HomePageClient() {
           date: currentContext.date,
         }
       : null;
+
+  async function handleDeleteArchiveEntry(id: string) {
+    const source = await deleteEntry(id);
+    setArchiveEntries((currentEntries) =>
+      currentEntries.filter((entry) => entry.id !== id)
+    );
+    setArchiveSource(source);
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -119,6 +228,12 @@ export default function HomePageClient() {
             discussion questions, and practical applications.
           </p>
         </div>
+
+        {archiveNotice ? (
+          <div className="mb-6 rounded-xl border border-sky-900/40 bg-sky-950/20 px-5 py-4 text-sm leading-relaxed text-sky-200/80">
+            {archiveNotice}
+          </div>
+        ) : null}
 
         <section className="mb-8 rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-lg">
           <ReflectionForm
@@ -235,7 +350,10 @@ export default function HomePageClient() {
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
         onSelectEntry={handleSelectArchiveEntry}
-        refreshTrigger={archiveRefresh}
+        entries={archiveEntries}
+        source={archiveSource}
+        isSyncing={isArchiveSyncing}
+        onDeleteEntry={handleDeleteArchiveEntry}
       />
     </div>
   );

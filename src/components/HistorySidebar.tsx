@@ -9,30 +9,39 @@
 
 import React, { useState } from "react";
 import type { ReflectionEntry } from "@/types";
-import { getAllEntries, deleteEntry } from "@/lib/db/storage";
+import type { ArchiveSource } from "@/lib/db/storage";
 import { formatDate, truncate } from "@/lib/utils";
 
 interface HistorySidebarProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectEntry: (entry: ReflectionEntry) => void;
-  refreshTrigger: number; // Increment this to trigger a refresh
+  entries: ReflectionEntry[];
+  source: ArchiveSource;
+  isSyncing: boolean;
+  onDeleteEntry: (id: string) => Promise<void>;
 }
 
 export default function HistorySidebar({
   isOpen,
   onClose,
   onSelectEntry,
-  refreshTrigger,
+  entries,
+  source,
+  isSyncing,
+  onDeleteEntry,
 }: HistorySidebarProps) {
-  const [localRefresh, setLocalRefresh] = useState(0);
-  const entries = getAllEntries();
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  function handleDelete(id: string, e: React.MouseEvent) {
+  async function handleDelete(id: string, e: React.MouseEvent) {
     e.stopPropagation();
     if (confirm("Delete this reflection? This cannot be undone.")) {
-      deleteEntry(id);
-      setLocalRefresh((count) => count + 1);
+      setIsDeleting(true);
+      try {
+        await onDeleteEntry(id);
+      } finally {
+        setIsDeleting(false);
+      }
     }
   }
 
@@ -127,10 +136,11 @@ export default function HistorySidebar({
                               </p>
                             </button>
                             <button
-                              onClick={(e) => handleDelete(entry.id, e)}
+                              onClick={(e) => void handleDelete(entry.id, e)}
                               className="shrink-0 rounded p-1 text-slate-600 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
                               aria-label="Delete entry"
                               type="button"
+                              disabled={isDeleting}
                             >
                               🗑
                             </button>
@@ -161,8 +171,13 @@ export default function HistorySidebar({
 
         {/* Footer */}
         <div className="border-t border-slate-700 px-5 py-3 text-center text-xs text-slate-600">
-          {entries.length} reflection{entries.length !== 1 ? "s" : ""} saved
-          locally
+          {isSyncing
+            ? "Syncing your archive…"
+            : `${entries.length} reflection${entries.length !== 1 ? "s" : ""} ${
+                source === "cloud"
+                  ? "synced to your account"
+                  : "saved locally on this device"
+              }`}
         </div>
       </aside>
     </>
