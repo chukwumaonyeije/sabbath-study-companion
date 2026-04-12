@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Alegreya } from "next/font/google";
 import "./globals.css";
 
@@ -8,9 +8,11 @@ const alegreya = Alegreya({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://sabbath-study-companion.vercel.app"),
   title: "Sabbath Study Companion",
   description:
     "AI-powered Sabbath School reflection tool grounded in Seventh-day Adventist theology.",
+  applicationName: "Sabbath Study Companion",
   keywords: [
     "Sabbath School",
     "SDA",
@@ -24,7 +26,18 @@ export const metadata: Metadata = {
     description:
       "Summaries, spiritual insights, Bible references, and practical applications for Sabbath School reflections.",
     type: "website",
+    siteName: "Sabbath Study Companion",
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Sabbath Study Companion",
+    description:
+      "AI-powered Sabbath School reflection tool grounded in Seventh-day Adventist theology.",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#050816",
 };
 
 export default function RootLayout({
