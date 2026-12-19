@@ -62,7 +62,7 @@ export async function generateSabbathInsights(
   const openai = getOpenAIClient();
 
   const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini", // Cost-effective, fast, and highly capable
+    model: "gpt-6-luna", // Cost-effective, fast, and highly capable
     messages: [
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: userPrompt },
